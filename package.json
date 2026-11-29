@@ -1,0 +1,32 @@
+{
+  "name": "hookreplay",
+  "version": "1.0.0",
+  "description": "Local-first webhook inspector, payload editor, HMAC verifier, and exponential-backoff replayer with real-time WebSocket UI.",
+  "type": "module",
+  "bin": {
+    "hookreplay": "./server/dist/cli.js"
+  },
+  "scripts": {
+    "install:all": "npm --prefix server install && npm --prefix web install",
+    "build": "npm --prefix server run build && npm --prefix web run build",
+    "build:server": "npm --prefix server run build",
+    "build:web": "npm --prefix web run build",
+    "start": "node ./server/dist/cli.js",
+    "dev:server": "npm --prefix server run dev",
+    "dev:web": "npm --prefix web run dev",
+    "test": "npm --prefix server test"
+  },
+  "keywords": [
+    "webhook",
+    "inspector",
+    "replay",
+    "hmac",
+    "stripe",
+    "n8n",
+    "developer-tools"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.5.0"
+  }
+}

@@ -1,0 +1,13 @@
+services:
+  hookreplay:
+    build: .
+    ports:
+      - "4000:4000"
+    volumes:
+      - hookreplay_data:/data
+    environment:
+      - NODE_ENV=production
+    command: ["--port", "4000", "--db", "/data/hookreplay.db"]
+
+volumes:
+  hookreplay_data:
