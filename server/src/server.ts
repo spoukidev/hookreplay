@@ -31,6 +31,21 @@ function normalizeHeaders(rawHeaders: http.IncomingHttpHeaders): Record<string, 
   return out;
 }
 
+/**
+ * True when a browser-supplied Origin header points at the same host the request
+ * was sent to (the dashboard itself, or the Vite dev proxy). Requests without an
+ * Origin header (curl, SDKs, server-to-server webhooks) are allowed.
+ */
+export function isSameOriginRequest(origin: string | undefined, host: string | undefined): boolean {
+  if (origin === undefined) return true;
+  if (!host) return false;
+  try {
+    return new URL(origin).host.toLowerCase() === host.toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
 function normalizeQuery(query: Request['query']): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(query)) {
@@ -56,7 +71,13 @@ export async function createHookReplayServer(options: CreateServerOptions = {}) 
   const store = new EventStore(config.dbPath);
   const app = express();
   const httpServer = http.createServer(app);
-  const wss = new WebSocketServer({ server: httpServer, path: '/__ws' });
+  // Reject cross-site WebSocket connections so arbitrary web pages open in the
+  // user's browser cannot subscribe to captured webhook payloads.
+  const wss = new WebSocketServer({
+    server: httpServer,
+    path: '/__ws',
+    verifyClient: ({ req }: { req: http.IncomingMessage }) => isSameOriginRequest(req.headers.origin, req.headers.host)
+  });
 
   const broadcast = (message: WsMessage) => {
     const payload = JSON.stringify(message);
@@ -66,8 +87,6 @@ export async function createHookReplayServer(options: CreateServerOptions = {}) 
       }
     }
   };
-
-  app.use(cors());
 
   // 1. Capture webhook requests on /hook and /hook/* preserving exact raw bytes
   const captureHandler = (req: Request, res: Response) => {
@@ -117,11 +136,20 @@ export async function createHookReplayServer(options: CreateServerOptions = {}) 
     });
   };
 
-  app.all('/hook', express.raw({ type: '*/*', limit: '10mb' }), captureHandler);
-  app.all('/hook/*', express.raw({ type: '*/*', limit: '10mb' }), captureHandler);
+  // Capture endpoints stay open to any origin so browser-based senders can be inspected.
+  app.all('/hook', cors(), express.raw({ type: '*/*', limit: '10mb' }), captureHandler);
+  app.all('/hook/*', cors(), express.raw({ type: '*/*', limit: '10mb' }), captureHandler);
 
-  // 2. Management JSON API
+  // 2. Management JSON API (same-origin only: it can read captured payloads,
+  // change the forward URL and trigger outbound requests)
   const apiRouter = express.Router();
+  apiRouter.use((req, res, next) => {
+    if (!isSameOriginRequest(req.headers.origin, req.headers.host)) {
+      res.status(403).json({ error: 'Cross-origin requests to the management API are not allowed' });
+      return;
+    }
+    next();
+  });
   apiRouter.use(express.json({ limit: '10mb' }));
 
   apiRouter.get('/health', (_req, res) => {

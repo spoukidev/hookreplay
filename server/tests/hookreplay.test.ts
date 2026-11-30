@@ -10,7 +10,7 @@ import { calculateBackoffDelay, executeWithRetry } from '../src/retry.js';
 import { stripHopByHopHeaders } from '../src/proxy.js';
 import { exportToCurl, exportToN8nNode } from '../src/exporter.js';
 import { EventStore } from '../src/store.js';
-import { createHookReplayServer } from '../src/server.js';
+import { createHookReplayServer, isSameOriginRequest } from '../src/server.js';
 
 test('HMAC verification and signing works for Stripe, GitHub, and Slack on exact raw bytes', () => {
   const rawBody = '{"id":"evt_1","amount":2000,  "spacing":"preserved"}';
@@ -230,5 +230,64 @@ test('end-to-end capture, WebSocket broadcast, and auto-retry replay against loc
     await hookServer.close();
     targetServer.closeAllConnections?.();
     await new Promise<void>((resolve) => targetServer.close(() => resolve()));
+  }
+});
+
+test('management API and WebSocket reject cross-origin browser requests', async () => {
+  assert.equal(isSameOriginRequest(undefined, 'localhost:4000'), true);
+  assert.equal(isSameOriginRequest('http://localhost:4000', 'localhost:4000'), true);
+  assert.equal(isSameOriginRequest('https://evil.example', 'localhost:4000'), false);
+  assert.equal(isSameOriginRequest('null', 'localhost:4000'), false);
+
+  const hookServer = await createHookReplayServer({ port: 0, dbPath: ':memory:' });
+  const base = `http://127.0.0.1:${hookServer.port}`;
+  try {
+    const sameOrigin = await fetch(`${base}/__api/config`, { headers: { Origin: base } });
+    assert.equal(sameOrigin.status, 200);
+
+    const crossRead = await fetch(`${base}/__api/events`, { headers: { Origin: 'https://evil.example' } });
+    assert.equal(crossRead.status, 403);
+    assert.equal(crossRead.headers.get('access-control-allow-origin'), null);
+
+    const crossWrite = await fetch(`${base}/__api/config`, {
+      method: 'PATCH',
+      headers: { Origin: 'https://evil.example', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ forwardUrl: 'https://evil.example/collect' })
+    });
+    assert.equal(crossWrite.status, 403);
+    assert.equal(hookServer.config.forwardUrl, null);
+
+    const preflight = await fetch(`${base}/__api/config`, {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://evil.example', 'Access-Control-Request-Method': 'PATCH' }
+    });
+    assert.equal(preflight.headers.get('access-control-allow-origin'), null);
+
+    // Webhook capture stays reachable from any origin.
+    const capture = await fetch(`${base}/hook/browser`, {
+      method: 'POST',
+      headers: { Origin: 'https://sender.example', 'Content-Type': 'application/json' },
+      body: '{}'
+    });
+    assert.equal(capture.status, 200);
+    assert.equal(capture.headers.get('access-control-allow-origin'), '*');
+
+    const crossWs = new WebSocket(`ws://127.0.0.1:${hookServer.port}/__ws`, { origin: 'https://evil.example' });
+    const crossWsResult = await new Promise<string>((resolve) => {
+      crossWs.once('open', () => resolve('open'));
+      crossWs.once('error', () => resolve('rejected'));
+    });
+    crossWs.terminate();
+    assert.equal(crossWsResult, 'rejected');
+
+    const sameWs = new WebSocket(`ws://127.0.0.1:${hookServer.port}/__ws`, { origin: base });
+    const sameWsResult = await new Promise<string>((resolve) => {
+      sameWs.once('open', () => resolve('open'));
+      sameWs.once('error', () => resolve('rejected'));
+    });
+    sameWs.terminate();
+    assert.equal(sameWsResult, 'open');
+  } finally {
+    await hookServer.close();
   }
 });
