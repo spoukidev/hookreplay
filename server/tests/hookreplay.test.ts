@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { WebSocket } from 'ws';
 import { verifyHmac, signHmac } from '../src/hmac.js';
-import { calculateBackoffDelay, executeWithRetry } from '../src/retry.js';
+import { calculateBackoffDelay, executeWithRetry, sanitizeRetryConfig } from '../src/retry.js';
 import { stripHopByHopHeaders } from '../src/proxy.js';
 import { exportToCurl, exportToN8nNode } from '../src/exporter.js';
 import { EventStore } from '../src/store.js';
@@ -290,4 +290,26 @@ test('management API and WebSocket reject cross-origin browser requests', async 
   } finally {
     await hookServer.close();
   }
+});
+
+test('sanitizeRetryConfig clamps untrusted retry settings and ignores non-numeric values', () => {
+  const base = { maxRetries: 3, baseDelayMs: 500, maxDelayMs: 30000 };
+
+  assert.deepEqual(sanitizeRetryConfig(base, undefined), base);
+  assert.deepEqual(sanitizeRetryConfig(base, 'nope'), base);
+  assert.deepEqual(sanitizeRetryConfig(base, { maxRetries: 1e9, baseDelayMs: 1e9, maxDelayMs: 1e12 }), {
+    maxRetries: 10,
+    baseDelayMs: 10000,
+    maxDelayMs: 60000
+  });
+  assert.deepEqual(sanitizeRetryConfig(base, { maxRetries: -5, baseDelayMs: 0, maxDelayMs: -1 }), {
+    maxRetries: 0,
+    baseDelayMs: 50,
+    maxDelayMs: 100
+  });
+  assert.deepEqual(
+    sanitizeRetryConfig(base, { maxRetries: '1000', baseDelayMs: Number.NaN, maxDelayMs: Number.POSITIVE_INFINITY }),
+    base
+  );
+  assert.equal(sanitizeRetryConfig(base, { maxRetries: 2.7 }).maxRetries, 2);
 });

@@ -8,6 +8,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { exportToCurl, exportToN8nNode } from './exporter.js';
 import { signHmac, verifyHmac } from './hmac.js';
 import { replayEvent } from './proxy.js';
+import { sanitizeRetryConfig } from './retry.js';
 import { EventStore } from './store.js';
 import type { HmacProvider, ServerConfig, WsMessage } from './types.js';
 
@@ -169,15 +170,7 @@ export async function createHookReplayServer(options: CreateServerOptions = {}) 
       config.autoRetry = body.autoRetry;
     }
     if (body.retryConfig && typeof body.retryConfig === 'object') {
-      if (typeof body.retryConfig.maxRetries === 'number') {
-        config.retryConfig.maxRetries = Math.max(0, Math.min(10, body.retryConfig.maxRetries));
-      }
-      if (typeof body.retryConfig.baseDelayMs === 'number') {
-        config.retryConfig.baseDelayMs = Math.max(50, Math.min(10000, body.retryConfig.baseDelayMs));
-      }
-      if (typeof body.retryConfig.maxDelayMs === 'number') {
-        config.retryConfig.maxDelayMs = Math.max(100, Math.min(60000, body.retryConfig.maxDelayMs));
-      }
+      config.retryConfig = sanitizeRetryConfig(config.retryConfig, body.retryConfig);
     }
     broadcast({ type: 'config:updated', payload: config });
     res.json(config);
@@ -239,10 +232,7 @@ export async function createHookReplayServer(options: CreateServerOptions = {}) 
       headersOverride: req.body?.headers && typeof req.body.headers === 'object' ? req.body.headers : undefined,
       bodyOverride: req.body?.body !== undefined ? String(req.body.body) : undefined,
       autoRetry: typeof req.body?.autoRetry === 'boolean' ? req.body.autoRetry : config.autoRetry,
-      retryConfig: {
-        ...config.retryConfig,
-        ...(req.body?.retryConfig || {})
-      },
+      retryConfig: sanitizeRetryConfig(config.retryConfig, req.body?.retryConfig),
       onAttempt: (attempt) => broadcast({ type: 'replay:attempt', payload: attempt })
     });
 
