@@ -38,6 +38,12 @@ npm run build
 node ./server/dist/cli.js --port 4000 --forward http://localhost:3000/api/webhook
 ```
 
+By default the server listens on **all network interfaces**, so anyone who can reach the port can read captured payloads (including signature headers and secrets in bodies) and use the replay endpoint to send requests from your machine. On a shared or untrusted network, bind to loopback and expose it through a tunnel if you need external webhooks:
+
+```bash
+node ./server/dist/cli.js --host 127.0.0.1 --port 4000
+```
+
 Or run with Docker Compose:
 
 ```bash

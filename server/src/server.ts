@@ -14,6 +14,8 @@ import type { HmacProvider, ServerConfig, WsMessage } from './types.js';
 
 export interface CreateServerOptions {
   port?: number;
+  /** Interface to bind. Omit to listen on all interfaces (Node's default). */
+  host?: string;
   forwardUrl?: string | null;
   autoRetry?: boolean;
   maxRetries?: number;
@@ -395,7 +397,11 @@ export async function createHookReplayServer(options: CreateServerOptions = {}) 
   }
 
   await new Promise<void>((resolve) => {
-    httpServer.listen(config.port, () => resolve());
+    if (options.host) {
+      httpServer.listen(config.port, options.host, () => resolve());
+    } else {
+      httpServer.listen(config.port, () => resolve());
+    }
   });
 
   const address = httpServer.address();

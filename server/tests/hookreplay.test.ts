@@ -313,3 +313,14 @@ test('sanitizeRetryConfig clamps untrusted retry settings and ignores non-numeri
   );
   assert.equal(sanitizeRetryConfig(base, { maxRetries: 2.7 }).maxRetries, 2);
 });
+
+test('host option binds the server to the requested interface', async () => {
+  const hookServer = await createHookReplayServer({ port: 0, host: '127.0.0.1', dbPath: ':memory:' });
+  try {
+    const address = hookServer.server.address();
+    assert.ok(address && typeof address === 'object');
+    assert.equal(address.address, '127.0.0.1');
+  } finally {
+    await hookServer.close();
+  }
+});

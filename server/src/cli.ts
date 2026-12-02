@@ -9,6 +9,7 @@ program
   .description('Local-first webhook inspector, payload editor, HMAC verifier, and replayer')
   .version('1.0.0')
   .option('-p, --port <number>', 'Port to listen on', '4000')
+  .option('-H, --host <address>', 'Interface to bind (e.g. 127.0.0.1); default is all interfaces')
   .option('-f, --forward <url>', 'Optional target URL to auto-forward incoming webhooks')
   .option('-d, --db <path>', 'SQLite database file path', './hookreplay.db')
   .option('--auto-retry', 'Enable exponential backoff + jitter retries on non-2xx responses', false)
@@ -21,6 +22,7 @@ const opts = program.opts();
 async function start() {
   const instance = await createHookReplayServer({
     port: Number(opts.port),
+    host: opts.host ? String(opts.host) : undefined,
     forwardUrl: opts.forward || null,
     dbPath: String(opts.db),
     autoRetry: Boolean(opts.autoRetry),
